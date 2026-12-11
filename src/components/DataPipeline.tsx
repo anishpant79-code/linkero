@@ -66,10 +66,18 @@ type FailedExecutionSummary = {
     error: string;
 };
 
+function parseUtcTimestamp(timestamp: string): Date {
+    const trimmed = timestamp.trim();
+    const hasExplicitZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+    const normalized = trimmed.includes("T")
+        ? trimmed
+        : trimmed.replace(" ", "T");
+
+    return new Date(hasExplicitZone ? normalized : `${normalized}Z`);
+}
+
 function mapPipelineRun(run: ApiPipelineRun): PipelineRun {
-    const startedAt = new Date(
-        run.started_at.replace(" ", "T") + "Z"
-    );
+    const startedAt = parseUtcTimestamp(run.started_at);
 
     return {
         id: run.id,

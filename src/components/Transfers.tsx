@@ -64,10 +64,18 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function parseUtcTimestamp(timestamp: string): Date {
+    const trimmed = timestamp.trim();
+    const hasExplicitZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+    const normalized = trimmed.includes("T")
+        ? trimmed
+        : trimmed.replace(" ", "T");
+
+    return new Date(hasExplicitZone ? normalized : `${normalized}Z`);
+}
+
 function mapApiTransfer(transfer: ApiTransfer): Transfer {
-    const createdAt = new Date(
-        transfer.created_at.replace(" ", "T") + "Z"
-    );
+    const createdAt = parseUtcTimestamp(transfer.created_at);
 
     let status: Transfer["status"];
 

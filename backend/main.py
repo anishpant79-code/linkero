@@ -169,7 +169,7 @@ def create_data_source(source: DataSourceCreate):
 
     try:
         existing = connection.execute(
-            "SELECT id FROM data_sources WHERE lower(name) = lower(?)",
+            "SELECT id FROM data_sources WHERE lower(name) = lower(%s)",
             (name,),
         ).fetchone()
 
@@ -179,23 +179,24 @@ def create_data_source(source: DataSourceCreate):
                 detail="A data source with this name already exists.",
             )
 
-        cursor = connection.execute(
+        row = connection.execute(
             """
             INSERT INTO data_sources (name, source_type, endpoint)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
+            RETURNING *
             """,
             (name, source_type, source.endpoint),
-        )
+        ).fetchone()
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM data_sources WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -208,12 +209,12 @@ def update_data_source_status(
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
-            "UPDATE data_sources SET status = ? WHERE id = ?",
+        row = connection.execute(
+            "UPDATE data_sources SET status = %s WHERE id = %s RETURNING *",
             (update.status, source_id),
-        )
+        ).fetchone()
 
-        if cursor.rowcount == 0:
+        if row is None:
             raise HTTPException(
                 status_code=404,
                 detail="Data source not found.",
@@ -221,13 +222,13 @@ def update_data_source_status(
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM data_sources WHERE id = ?",
-            (source_id,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -237,12 +238,12 @@ def delete_data_source(source_id: int):
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
-            "DELETE FROM data_sources WHERE id = ?",
+        deleted = connection.execute(
+            "DELETE FROM data_sources WHERE id = %s RETURNING id",
             (source_id,),
-        )
+        ).fetchone()
 
-        if cursor.rowcount == 0:
+        if deleted is None:
             raise HTTPException(
                 status_code=404,
                 detail="Data source not found.",
@@ -255,6 +256,11 @@ def delete_data_source(source_id: int):
             "id": source_id,
         }
 
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -291,20 +297,18 @@ def create_pipeline_run(run: PipelineRunCreate):
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
-            "INSERT INTO pipeline_runs (name) VALUES (?)",
+        row = connection.execute(
+            "INSERT INTO pipeline_runs (name) VALUES (%s) RETURNING *",
             (name,),
-        )
+        ).fetchone()
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM pipeline_runs WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -362,7 +366,7 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
             or f"{transfer['file_name']} → CSV Normalization"
         )
 
-        cursor = connection.execute(
+        inserted_run = connection.execute(
             """
             INSERT INTO pipeline_runs (
                 name,
@@ -371,12 +375,13 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
                 transfer_id,
                 input_file_name
             )
-            VALUES (?, 'Running', 0, ?, ?)
+            VALUES (%s, 'Running', 0, %s, %s)
+            RETURNING id
             """,
             (run_name, transfer["id"], transfer["file_name"]),
-        )
+        ).fetchone()
         connection.commit()
-        run_id = cursor.lastrowid
+        run_id = inserted_run["id"]
 
         try:
             result = process_csv_file(input_path)
@@ -387,9 +392,9 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
                 SET status = 'Failed',
                     records_processed = 0,
                     output_file_name = NULL,
-                    error_message = ?,
+                    error_message = %s,
                     completed_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                WHERE id = %s
                 """,
                 (str(exc), run_id),
             )
@@ -404,7 +409,7 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
                     output_file_name = NULL,
                     error_message = 'CSV processing failed due to an unexpected error.',
                     completed_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                WHERE id = %s
                 """,
                 (run_id,),
             )
@@ -415,22 +420,23 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
             ) from exc
 
         try:
-            connection.execute(
+            run_row = connection.execute(
                 """
                 UPDATE pipeline_runs
                 SET status = 'Completed',
-                    records_processed = ?,
-                    output_file_name = ?,
+                    records_processed = %s,
+                    output_file_name = %s,
                     error_message = NULL,
                     completed_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                WHERE id = %s
+                RETURNING *
                 """,
                 (
                     result.records_processed,
                     result.output_file_name,
                     run_id,
                 ),
-            )
+            ).fetchone()
             connection.commit()
         except Exception as exc:
             connection.rollback()
@@ -440,13 +446,8 @@ def execute_csv_pipeline(request: PipelineExecuteRequest):
                 detail="Processed CSV output was generated, but saving the pipeline run failed.",
             ) from exc
 
-        run_row = connection.execute(
-            "SELECT * FROM pipeline_runs WHERE id = ?",
-            (run_id,),
-        ).fetchone()
-
         return {
-            **dict(run_row),
+            **run_row,
             "normalized_headers": result.normalized_headers,
             "output_size_bytes": result.output_size_bytes,
         }
@@ -463,49 +464,46 @@ def update_pipeline_run(
     connection = get_connection()
 
     try:
-        existing = connection.execute(
-            "SELECT id FROM pipeline_runs WHERE id = ?",
-            (run_id,),
-        ).fetchone()
+        if update.status in ["Completed", "Failed"]:
+            row = connection.execute(
+                """
+                UPDATE pipeline_runs
+                SET status = %s,
+                    records_processed = %s,
+                    completed_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                RETURNING *
+                """,
+                (update.status, update.records_processed, run_id),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                """
+                UPDATE pipeline_runs
+                SET status = %s,
+                    records_processed = %s,
+                    completed_at = NULL
+                WHERE id = %s
+                RETURNING *
+                """,
+                (update.status, update.records_processed, run_id),
+            ).fetchone()
 
-        if existing is None:
+        if row is None:
             raise HTTPException(
                 status_code=404,
                 detail="Pipeline run not found.",
             )
 
-        if update.status in ["Completed", "Failed"]:
-            connection.execute(
-                """
-                UPDATE pipeline_runs
-                SET status = ?,
-                    records_processed = ?,
-                    completed_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                """,
-                (update.status, update.records_processed, run_id),
-            )
-        else:
-            connection.execute(
-                """
-                UPDATE pipeline_runs
-                SET status = ?,
-                    records_processed = ?,
-                    completed_at = NULL
-                WHERE id = ?
-                """,
-                (update.status, update.records_processed, run_id),
-            )
-
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM pipeline_runs WHERE id = ?",
-            (run_id,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -553,7 +551,7 @@ def create_transfer(transfer: TransferCreate):
     try:
         if transfer.source_id is not None:
             source = connection.execute(
-                "SELECT id FROM data_sources WHERE id = ?",
+                "SELECT id FROM data_sources WHERE id = %s",
                 (transfer.source_id,),
             ).fetchone()
 
@@ -563,7 +561,7 @@ def create_transfer(transfer: TransferCreate):
                     detail="Data source not found.",
                 )
 
-        cursor = connection.execute(
+        row = connection.execute(
             """
             INSERT INTO transfers (
                 source_id,
@@ -572,7 +570,8 @@ def create_transfer(transfer: TransferCreate):
                 size_bytes,
                 checksum
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING *
             """,
             (
                 transfer.source_id,
@@ -581,17 +580,17 @@ def create_transfer(transfer: TransferCreate):
                 transfer.size_bytes,
                 transfer.checksum,
             ),
-        )
+        ).fetchone()
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM transfers WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -638,7 +637,7 @@ def upload_transfer(
     try:
         if source_id is not None:
             source = connection.execute(
-                "SELECT id FROM data_sources WHERE id = ?",
+                "SELECT id FROM data_sources WHERE id = %s",
                 (source_id,),
             ).fetchone()
 
@@ -661,7 +660,7 @@ def upload_transfer(
             ) from exc
 
         try:
-            cursor = connection.execute(
+            inserted_transfer = connection.execute(
                 """
                 INSERT INTO transfers (
                     source_id,
@@ -671,7 +670,8 @@ def upload_transfer(
                     checksum,
                     stored_file_name
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
                 """,
                 (
                     source_id,
@@ -681,7 +681,7 @@ def upload_transfer(
                     checksum,
                     stored_file_name,
                 ),
-            )
+            ).fetchone()
             connection.commit()
         except Exception as exc:
             connection.rollback()
@@ -691,7 +691,7 @@ def upload_transfer(
                 detail="Failed to record the uploaded transfer.",
             ) from exc
 
-        created_transfer = _fetch_transfer(connection, cursor.lastrowid)
+        created_transfer = _fetch_transfer(connection, inserted_transfer["id"])
         return created_transfer
 
     finally:
@@ -710,36 +710,32 @@ def update_transfer_status(
     connection = get_connection()
 
     try:
-        existing = connection.execute(
-            "SELECT id FROM transfers WHERE id = ?",
-            (transfer_id,),
+        row = connection.execute(
+            """
+            UPDATE transfers
+            SET status = %s,
+                checksum = COALESCE(CAST(%s AS TEXT), checksum)
+            WHERE id = %s
+            RETURNING *
+            """,
+            (update.status, update.checksum, transfer_id),
         ).fetchone()
 
-        if existing is None:
+        if row is None:
             raise HTTPException(
                 status_code=404,
                 detail="Transfer not found.",
             )
 
-        connection.execute(
-            """
-            UPDATE transfers
-            SET status = ?,
-                checksum = COALESCE(?, checksum)
-            WHERE id = ?
-            """,
-            (update.status, update.checksum, transfer_id),
-        )
-
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM transfers WHERE id = ?",
-            (transfer_id,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -750,7 +746,7 @@ def update_transfer_status(
 
 def _fetch_transfer(connection, transfer_id: int) -> dict | None:
     """Return a transfer record with its joined source name, or None if missing."""
-    row = connection.execute(
+    return connection.execute(
         """
         SELECT
             transfers.*,
@@ -758,11 +754,10 @@ def _fetch_transfer(connection, transfer_id: int) -> dict | None:
         FROM transfers
         LEFT JOIN data_sources
             ON transfers.source_id = data_sources.id
-        WHERE transfers.id = ?
+        WHERE transfers.id = %s
         """,
         (transfer_id,),
     ).fetchone()
-    return dict(row) if row is not None else None
 
 
 @app.get("/api/integrity-checks")
@@ -853,7 +848,7 @@ def verify_integrity_check(
         transfer_status = "Completed" if is_verified else "Attention"
 
         try:
-            cursor = connection.execute(
+            inserted_check = connection.execute(
                 """
                 INSERT INTO integrity_checks (
                     transfer_id,
@@ -862,7 +857,8 @@ def verify_integrity_check(
                     expected_checksum,
                     actual_checksum
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
                 """,
                 (
                     transfer_id,
@@ -871,13 +867,13 @@ def verify_integrity_check(
                     normalized_expected,
                     actual_checksum,
                 ),
-            )
+            ).fetchone()
 
             connection.execute(
                 """
                 UPDATE transfers
-                SET status = ?
-                WHERE id = ?
+                SET status = %s
+                WHERE id = %s
                 """,
                 (transfer_status, transfer_id),
             )
@@ -895,15 +891,15 @@ def verify_integrity_check(
             FROM integrity_checks
             JOIN transfers
                 ON integrity_checks.transfer_id = transfers.id
-            WHERE integrity_checks.id = ?
+            WHERE integrity_checks.id = %s
             """,
-            (cursor.lastrowid,),
+            (inserted_check["id"],),
         ).fetchone()
 
         updated_transfer = _fetch_transfer(connection, transfer_id)
 
         return {
-            **dict(check_row),
+            **check_row,
             "uploaded_file_name": uploaded_file_name,
             "uploaded_size_bytes": uploaded_size_bytes,
             "transfer": updated_transfer,
@@ -955,20 +951,18 @@ def create_conversation(conversation: ConversationCreate):
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
-            "INSERT INTO conversations (title) VALUES (?)",
+        row = connection.execute(
+            "INSERT INTO conversations (title) VALUES (%s) RETURNING *",
             (title,),
-        )
+        ).fetchone()
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM conversations WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -979,7 +973,7 @@ def get_conversation_messages(conversation_id: int):
 
     try:
         conversation = connection.execute(
-            "SELECT id FROM conversations WHERE id = ?",
+            "SELECT id FROM conversations WHERE id = %s",
             (conversation_id,),
         ).fetchone()
 
@@ -992,7 +986,7 @@ def get_conversation_messages(conversation_id: int):
         rows = connection.execute(
             """
             SELECT * FROM chat_messages
-            WHERE conversation_id = ?
+            WHERE conversation_id = %s
             ORDER BY id ASC
             """,
             (conversation_id,),
@@ -1024,7 +1018,7 @@ def create_chat_message(
 
     try:
         conversation = connection.execute(
-            "SELECT id FROM conversations WHERE id = ?",
+            "SELECT id FROM conversations WHERE id = %s",
             (conversation_id,),
         ).fetchone()
 
@@ -1034,35 +1028,36 @@ def create_chat_message(
                 detail="Conversation not found.",
             )
 
-        cursor = connection.execute(
+        row = connection.execute(
             """
             INSERT INTO chat_messages (
                 conversation_id,
                 role,
                 content
             )
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
+            RETURNING *
             """,
             (conversation_id, message.role, content),
-        )
+        ).fetchone()
 
         connection.execute(
             """
             UPDATE conversations
             SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+            WHERE id = %s
             """,
             (conversation_id,),
         )
 
         connection.commit()
 
-        row = connection.execute(
-            "SELECT * FROM chat_messages WHERE id = ?",
-            (cursor.lastrowid,),
-        ).fetchone()
+        return row
 
-        return dict(row)
-
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
