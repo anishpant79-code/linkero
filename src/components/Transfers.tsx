@@ -408,7 +408,7 @@ export default function Transfers() {
                         <div>
                             <label
                                 htmlFor="transfer-source-select"
-                                className="mb-1.5 block text-xs font-medium text-[#BBC3C9]"
+                                className="mb-1.5 block whitespace-nowrap text-xs font-medium text-[#BBC3C9]"
                             >
                                 Data source (optional)
                             </label>
@@ -423,7 +423,7 @@ export default function Transfers() {
                                 disabled={
                                     isLoadingSources && dataSources.length === 0
                                 }
-                                className="w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-2.5 text-sm text-[#E0E5E8] outline-none focus:border-[#718596] disabled:opacity-60"
+                                className="h-[42px] w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 text-sm text-[#E0E5E8] outline-none focus:border-[#718596] disabled:opacity-60"
                             >
                                 <option value="">
                                     {isLoadingSources
@@ -444,7 +444,7 @@ export default function Transfers() {
                         <div>
                             <label
                                 htmlFor="transfer-destination-input"
-                                className="mb-1.5 block text-xs font-medium text-[#BBC3C9]"
+                                className="mb-1.5 block whitespace-nowrap text-xs font-medium text-[#BBC3C9]"
                             >
                                 Destination label
                             </label>
@@ -459,7 +459,7 @@ export default function Transfers() {
                                     setUploadError("");
                                 }}
                                 placeholder="e.g. Mission Data Workspace"
-                                className="w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-2.5 text-sm text-[#E0E5E8] outline-none placeholder:text-[#74818B] focus:border-[#718596]"
+                                className="h-[42px] w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 text-sm text-[#E0E5E8] outline-none placeholder:text-[#74818B] focus:border-[#718596]"
                             />
 
                             <datalist id="transfer-destination-presets">
@@ -472,7 +472,7 @@ export default function Transfers() {
                         <div>
                             <label
                                 htmlFor="transfer-file-input"
-                                className="mb-1.5 block text-xs font-medium text-[#BBC3C9]"
+                                className="mb-1.5 block whitespace-nowrap text-xs font-medium text-[#BBC3C9]"
                             >
                                 Local file
                             </label>
@@ -487,7 +487,7 @@ export default function Transfers() {
                                     setSelectedFile(file);
                                     setUploadError("");
                                 }}
-                                className="block w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-2 text-xs text-[#BBC3C9] file:mr-3 file:rounded-md file:border file:border-[#596570] file:bg-[#343D47] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#E0E5E8] hover:file:bg-[#48535E]"
+                                className="block h-[42px] w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-1.5 text-xs text-[#BBC3C9] file:mr-3 file:rounded-md file:border file:border-[#596570] file:bg-[#343D47] file:px-3 file:py-1 file:text-xs file:font-medium file:text-[#E0E5E8] hover:file:bg-[#48535E]"
                             />
 
                             {selectedFile && (
@@ -515,7 +515,11 @@ export default function Transfers() {
 
                         <button
                             type="submit"
-                            disabled={isUploading}
+                            disabled={
+                                isUploading ||
+                                !destination.trim() ||
+                                !selectedFile
+                            }
                             className="inline-flex items-center gap-2 rounded-lg border border-[#596570] bg-[#343D47] px-4 py-2 text-xs font-medium text-[#E0E5E8] transition hover:bg-[#48535E] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Upload size={14} />

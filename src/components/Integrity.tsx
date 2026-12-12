@@ -444,7 +444,11 @@ export default function Integrity() {
 
                         <button
                             type="submit"
-                            disabled={isVerifying}
+                            disabled={
+                                isVerifying ||
+                                !selectedTransferId ||
+                                !selectedFile
+                            }
                             className="inline-flex items-center gap-2 rounded-lg border border-[#596570] bg-[#343D47] px-4 py-2 text-xs font-medium text-[#E0E5E8] transition hover:bg-[#48535E] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Upload size={14} />

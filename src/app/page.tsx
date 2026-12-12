@@ -7,7 +7,7 @@ import Transfers from "@/components/Transfers";
 import Integrity from "@/components/Integrity";
 import AgnesAI from "@/components/AgnesAI";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api";
 
 import {
@@ -337,6 +337,11 @@ function ActivityChart() {
 export default function Home() {
   const [activePage, setActivePage] = useState("Overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [headerPanel, setHeaderPanel] = useState<
+    "search" | "notifications" | null
+  >(null);
+  const [headerSearch, setHeaderSearch] = useState("");
+  const headerControlsRef = useRef<HTMLDivElement | null>(null);
 
   // Dashboard API state
 
@@ -388,6 +393,34 @@ export default function Home() {
       isActive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!headerPanel) return;
+
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        headerControlsRef.current &&
+        event.target instanceof Node &&
+        !headerControlsRef.current.contains(event.target)
+      ) {
+        setHeaderPanel(null);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setHeaderPanel(null);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [headerPanel]);
 
   // Calculate dashboard metrics from backend records
 
@@ -446,6 +479,36 @@ export default function Home() {
   const isTransfers = activePage === "Transfers";
   const isIntegrity = activePage === "Integrity";
   const isAgnesAI = activePage === "Agnes AI";
+  const isSettings = activePage === "Settings";
+
+  const attentionTransfers = transfers.filter(
+    (transfer) =>
+      transfer.status === "Attention" || transfer.status === "Failed"
+  );
+  const failedIntegrityChecks = integrityChecks.filter(
+    (check) => check.status === "Failed"
+  );
+  const alertCount = attentionTransfers.length + failedIntegrityChecks.length;
+
+  const trimmedHeaderSearch = headerSearch.trim().toLowerCase();
+  const quickPages = [...navigation.map((item) => item.name), "Settings"];
+  const matchingPages = quickPages.filter((name) =>
+    trimmedHeaderSearch ? name.toLowerCase().includes(trimmedHeaderSearch) : true
+  );
+  const matchingSources = trimmedHeaderSearch
+    ? sources
+        .filter((source) =>
+          source.name.toLowerCase().includes(trimmedHeaderSearch)
+        )
+        .slice(0, 3)
+    : [];
+  const matchingTransfers = trimmedHeaderSearch
+    ? transfers
+        .filter((transfer) =>
+          transfer.file_name.toLowerCase().includes(trimmedHeaderSearch)
+        )
+        .slice(0, 3)
+    : [];
 
   // Sort recent transfers by creation date
 
@@ -512,14 +575,16 @@ export default function Home() {
                 return (
                   <button
                     key={item.name}
+                    type="button"
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => {
                       setActivePage(item.name);
                       setMobileMenuOpen(false);
                     }}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#718596] ${
                       isActive
                         ? "border border-[#48535E] bg-[#343D47] text-[#E0E5E8]"
-                        : "text-[#9AA5AE] hover:bg-[#29323B] hover:text-[#E0E5E8]"
+                        : "border border-transparent text-[#9AA5AE] hover:bg-[#29323B] hover:text-[#E0E5E8]"
                     }`}
                   >
                     <Icon size={18} />
@@ -538,14 +603,16 @@ export default function Home() {
 
           <div className="mt-auto border-t border-[#343D47] p-4">
             <button
+              type="button"
+              aria-current={activePage === "Settings" ? "page" : undefined}
               onClick={() => {
                 setActivePage("Settings");
                 setMobileMenuOpen(false);
               }}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm ${
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#718596] ${
                 activePage === "Settings"
-                  ? "bg-[#343D47] text-[#E0E5E8]"
-                  : "text-[#9AA5AE] hover:bg-[#29323B]"
+                  ? "border border-[#48535E] bg-[#343D47] text-[#E0E5E8]"
+                  : "border border-transparent text-[#9AA5AE] hover:bg-[#29323B] hover:text-[#E0E5E8]"
               }`}
             >
               <Settings size={18} />
@@ -576,7 +643,9 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="relative z-[60] flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#BBC3C9] hover:bg-[#29323B] active:bg-[#343D47] lg:hidden"
+                className={`relative z-30 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#BBC3C9] hover:bg-[#29323B] active:bg-[#343D47] lg:hidden ${
+                  mobileMenuOpen ? "pointer-events-none opacity-0" : ""
+                }`}
                 aria-label="Open navigation"
                 aria-expanded={mobileMenuOpen}
               >
@@ -594,7 +663,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div ref={headerControlsRef} className="relative flex items-center gap-3">
               <div className="hidden items-center gap-2 rounded-full border border-[#48535E] bg-[#222830] px-3 py-2 sm:flex">
                 <span className="h-2 w-2 rounded-full bg-[#91AD9B]" />
 
@@ -606,18 +675,204 @@ export default function Home() {
               </div>
 
               <button
+                type="button"
                 aria-label="Search"
-                className="rounded-lg p-2 text-[#9AA5AE] hover:bg-[#29323B]"
+                aria-expanded={headerPanel === "search"}
+                onClick={() =>
+                  setHeaderPanel((current) =>
+                    current === "search" ? null : "search"
+                  )
+                }
+                className={`rounded-lg p-2 transition ${
+                  headerPanel === "search"
+                    ? "bg-[#343D47] text-[#E0E5E8]"
+                    : "text-[#9AA5AE] hover:bg-[#29323B]"
+                }`}
               >
                 <Search size={19} />
               </button>
 
               <button
+                type="button"
                 aria-label="Notifications"
-                className="rounded-lg p-2 text-[#9AA5AE] hover:bg-[#29323B]"
+                aria-expanded={headerPanel === "notifications"}
+                onClick={() =>
+                  setHeaderPanel((current) =>
+                    current === "notifications" ? null : "notifications"
+                  )
+                }
+                className={`relative rounded-lg p-2 transition ${
+                  headerPanel === "notifications"
+                    ? "bg-[#343D47] text-[#E0E5E8]"
+                    : "text-[#9AA5AE] hover:bg-[#29323B]"
+                }`}
               >
                 <Bell size={19} />
+                {alertCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#C58F83]" />
+                )}
               </button>
+
+              {headerPanel === "search" && (
+                <div className="absolute right-0 top-14 z-40 w-72 rounded-xl border border-[#48535E] bg-[#222830] p-3 shadow-2xl sm:w-80">
+                  <input
+                    type="text"
+                    value={headerSearch}
+                    onChange={(event) => setHeaderSearch(event.target.value)}
+                    placeholder="Jump to page, source, or file..."
+                    autoFocus
+                    className="w-full rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-2 text-xs text-[#E0E5E8] outline-none placeholder:text-[#74818B] focus:border-[#91AFC4]"
+                  />
+
+                  <div className="mt-3 space-y-2">
+                    <p className="px-1 text-[10px] font-semibold tracking-[0.14em] text-[#74818B]">
+                      WORKSPACE PAGES
+                    </p>
+                    <div className="space-y-1">
+                      {matchingPages.map((pageName) => (
+                        <button
+                          key={pageName}
+                          type="button"
+                          onClick={() => {
+                            setActivePage(pageName);
+                            setHeaderPanel(null);
+                            setHeaderSearch("");
+                          }}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs text-[#BBC3C9] transition hover:bg-[#29323B] hover:text-[#E0E5E8]"
+                        >
+                          <span>{pageName}</span>
+                          <ArrowUpRight size={13} className="text-[#74818B]" />
+                        </button>
+                      ))}
+                      {matchingPages.length === 0 && (
+                        <p className="px-2 py-1 text-xs text-[#74818B]">
+                          No matching pages
+                        </p>
+                      )}
+                    </div>
+
+                    {matchingSources.length > 0 && (
+                      <>
+                        <p className="px-1 pt-1 text-[10px] font-semibold tracking-[0.14em] text-[#74818B]">
+                          DATA SOURCES
+                        </p>
+                        {matchingSources.map((source) => (
+                          <button
+                            key={`src-${source.id}`}
+                            type="button"
+                            onClick={() => {
+                              setActivePage("Data Sources");
+                              setHeaderPanel(null);
+                              setHeaderSearch("");
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-[#BBC3C9] hover:bg-[#29323B]"
+                          >
+                            <span className="truncate">{source.name}</span>
+                            <span className="text-[10px] text-[#8C969F]">
+                              {source.status}
+                            </span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+
+                    {matchingTransfers.length > 0 && (
+                      <>
+                        <p className="px-1 pt-1 text-[10px] font-semibold tracking-[0.14em] text-[#74818B]">
+                          TRANSFERS
+                        </p>
+                        {matchingTransfers.map((transfer) => (
+                          <button
+                            key={`tr-${transfer.id}`}
+                            type="button"
+                            onClick={() => {
+                              setActivePage("Transfers");
+                              setHeaderPanel(null);
+                              setHeaderSearch("");
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-[#BBC3C9] hover:bg-[#29323B]"
+                          >
+                            <span className="truncate">
+                              {transfer.file_name}
+                            </span>
+                            <span className="text-[10px] text-[#8C969F]">
+                              {transfer.status}
+                            </span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {headerPanel === "notifications" && (
+                <div className="absolute right-0 top-14 z-40 w-72 rounded-xl border border-[#48535E] bg-[#222830] p-4 shadow-2xl sm:w-80">
+                  <div className="flex items-center justify-between border-b border-[#343D47] pb-2.5">
+                    <p className="text-xs font-semibold text-[#E0E5E8]">
+                      Workspace Notifications
+                    </p>
+                    <span className="text-[10px] text-[#8C969F]">
+                      {alertCount === 0 ? "Nominal" : `${alertCount} alert(s)`}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 space-y-2.5 text-xs">
+                    <div className="rounded-lg border border-[#343D47] bg-[#1C2229] p-2.5">
+                      <p className="font-medium text-[#BBC3C9]">
+                        Backend API Status
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#8C969F]">
+                        {dashboardError
+                          ? `Connection issue: ${dashboardError}`
+                          : `Connected · ${sources.length} source(s), ${transfers.length} transfer(s)`}
+                      </p>
+                    </div>
+
+                    {alertCount === 0 ? (
+                      <p className="py-1 text-center text-[11px] text-[#8C969F]">
+                        All systems nominal — no active transfer or integrity
+                        alerts.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {attentionTransfers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePage("Transfers");
+                              setHeaderPanel(null);
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg border border-[#75534F]/50 bg-[#75534F]/10 px-3 py-2 text-left text-[11px] text-[#D5A39B] hover:bg-[#75534F]/20"
+                          >
+                            <span>
+                              {attentionTransfers.length} transfer(s) need
+                              attention
+                            </span>
+                            <ArrowUpRight size={13} />
+                          </button>
+                        )}
+                        {failedIntegrityChecks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePage("Integrity");
+                              setHeaderPanel(null);
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg border border-[#75534F]/50 bg-[#75534F]/10 px-3 py-2 text-left text-[11px] text-[#D5A39B] hover:bg-[#75534F]/20"
+                          >
+                            <span>
+                              {failedIntegrityChecks.length} failed integrity
+                              check(s)
+                            </span>
+                            <ArrowUpRight size={13} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </header>
 
@@ -632,6 +887,178 @@ export default function Home() {
               <Integrity />
             ) : isAgnesAI ? (
               <AgnesAI />
+            ) : isSettings ? (
+              <div className="space-y-8">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="mb-2 text-xs font-medium tracking-[0.18em] text-[#8C969F]">
+                      WORKSPACE CONFIGURATION
+                    </p>
+                    <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                      Settings
+                    </h1>
+                    <p className="mt-2 text-sm text-[#8C969F]">
+                      Review workspace configuration and connection details for{" "}
+                      {ORGANIZATION_NAME}.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs text-[#8C969F]">
+                    <Clock3 size={14} />
+                    Demonstration workspace
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <section className="rounded-xl border border-[#343D47] bg-[#222830] p-5">
+                    <h2 className="font-semibold">Workspace Profile</h2>
+                    <p className="mt-1 text-xs text-[#8C969F]">
+                      Read-only organization details for the current
+                      environment.
+                    </p>
+
+                    <div className="mt-4 space-y-3 text-sm">
+                      <div className="flex items-center justify-between rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="text-xs text-[#8C969F]">
+                          Organization
+                        </span>
+                        <span className="font-medium text-[#E0E5E8]">
+                          {ORGANIZATION_NAME}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="text-xs text-[#8C969F]">
+                          Workspace
+                        </span>
+                        <span className="font-medium text-[#E0E5E8]">
+                          {WORKSPACE_LABEL}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="text-xs text-[#8C969F]">
+                          Operating Mode
+                        </span>
+                        <span className="inline-flex items-center gap-2 text-xs font-medium text-[#91AD9B]">
+                          <span className="h-2 w-2 rounded-full bg-[#91AD9B]" />
+                          Simulation mode
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-[#343D47] bg-[#222830] p-5">
+                    <h2 className="font-semibold">Backend Connection</h2>
+                    <p className="mt-1 text-xs text-[#8C969F]">
+                      Active API endpoint configured for this frontend build.
+                    </p>
+
+                    <div className="mt-4 space-y-3 text-sm">
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="shrink-0 text-xs text-[#8C969F]">
+                          API Base URL
+                        </span>
+                        <span className="truncate font-mono text-xs text-[#BBC3C9]">
+                          {process.env.NEXT_PUBLIC_API_URL ||
+                            "http://localhost:8000"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="text-xs text-[#8C969F]">Status</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            dashboardError
+                              ? "text-[#D5A39B]"
+                              : isDashboardLoading
+                                ? "text-[#C4AD83]"
+                                : "text-[#91AD9B]"
+                          }`}
+                        >
+                          {dashboardError
+                            ? "Connection error"
+                            : isDashboardLoading
+                              ? "Checking..."
+                              : "Connected"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-lg border border-[#343D47] bg-[#1C2229] px-4 py-3">
+                        <span className="text-xs text-[#8C969F]">
+                          Synced Records
+                        </span>
+                        <span className="text-xs text-[#BBC3C9]">
+                          {sources.length} sources · {transfers.length}{" "}
+                          transfers · {integrityChecks.length} checks
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <section className="rounded-xl border border-[#343D47] bg-[#222830] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-semibold">
+                        Workspace Preferences & Integrations
+                      </h2>
+                      <p className="mt-1 text-xs text-[#8C969F]">
+                        Persistent workspace settings are unavailable in this
+                        demonstration build and coming soon.
+                      </p>
+                    </div>
+                    <span className="rounded-full border border-[#596570] bg-[#1C2229] px-3 py-1 text-[11px] text-[#C4AD83]">
+                      Coming soon
+                    </span>
+                  </div>
+
+                  <div className="mt-4 divide-y divide-[#343D47]">
+                    {[
+                      {
+                        title: "Transfer Retention Policy",
+                        description:
+                          "Configure automatic archival windows for completed satellite transfers.",
+                        status: "Unavailable",
+                      },
+                      {
+                        title: "Automated Integrity Alerts",
+                        description:
+                          "Send webhook or email notifications when SHA-256 verification fails.",
+                        status: "Coming soon",
+                      },
+                      {
+                        title: "Team Access & SSO",
+                        description:
+                          "Manage operator roles and identity provider integration.",
+                        status: "Unavailable",
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.title}
+                        className="flex flex-col justify-between gap-3 py-4 first:pt-2 last:pb-0 sm:flex-row sm:items-center"
+                      >
+                        <div>
+                          <p className="text-sm font-medium text-[#E0E5E8]">
+                            {item.title}
+                          </p>
+                          <p className="mt-1 text-xs text-[#8C969F]">
+                            {item.description}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled
+                          className="w-fit shrink-0 cursor-not-allowed rounded-lg border border-[#343D47] bg-[#1C2229] px-3 py-1.5 text-xs text-[#74818B] opacity-70"
+                        >
+                          {item.status}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
             ) : (
               <>
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">

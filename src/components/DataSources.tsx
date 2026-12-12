@@ -451,7 +451,7 @@ export default function DataSources() {
             </div>
           </div>
 
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
+          <div className="mt-5 flex flex-wrap gap-2">
             {filters.map((item) => (
               <button
                 key={item}

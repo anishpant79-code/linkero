@@ -339,8 +339,13 @@ export default function DataPipeline() {
                     </div>
 
                     <button
+                        type="button"
                         onClick={runPipeline}
-                        disabled={isRunning}
+                        disabled={
+                            isRunning ||
+                            !selectedTransfer ||
+                            Boolean(eligibilityError)
+                        }
                         className="flex items-center justify-center gap-2 rounded-lg border border-[#596570] bg-[#343D47] px-4 py-2.5 text-xs font-medium text-[#E0E5E8] transition hover:bg-[#48535E] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Play size={14} />
@@ -464,7 +469,11 @@ export default function DataPipeline() {
                     <button
                         type="button"
                         onClick={runPipeline}
-                        disabled={isRunning}
+                        disabled={
+                            isRunning ||
+                            !selectedTransfer ||
+                            Boolean(eligibilityError)
+                        }
                         className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[#596570] bg-[#343D47] px-4 py-2.5 text-xs font-medium text-[#E0E5E8] transition hover:bg-[#48535E] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Play size={14} />
